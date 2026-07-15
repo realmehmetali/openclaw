@@ -29,6 +29,35 @@ describe("OpenResponses Feature Parity", () => {
   });
 
   describe("Schema Validation", () => {
+    it("accepts only stateless server-owned research requests", () => {
+      expect(
+        CreateResponseBodySchema.safeParse({
+          model: "openclaw",
+          input: "Research the event.",
+          openclaw: { mode: "research" },
+          store: false,
+        }).success,
+      ).toBe(true);
+
+      for (const forbidden of [
+        { input: [] },
+        { tools: [] },
+        { tool_choice: "auto" },
+        { user: "stable-user" },
+        { previous_response_id: "resp_previous" },
+        { store: true },
+      ]) {
+        expect(
+          CreateResponseBodySchema.safeParse({
+            model: "openclaw",
+            input: "Research the event.",
+            openclaw: { mode: "research" },
+            ...forbidden,
+          }).success,
+        ).toBe(false);
+      }
+    });
+
     it("should validate input_image with url source", () => {
       const validImage = {
         type: "input_image" as const,

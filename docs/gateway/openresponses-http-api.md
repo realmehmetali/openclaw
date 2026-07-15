@@ -37,6 +37,30 @@ If the request includes an OpenResponses `user` string, the Gateway derives a st
 
 `previous_response_id` reuses the earlier response's session when the request stays within the same agent/user/requested-session scope (matched by auth subject, agent id, and `x-openclaw-session-key`).
 
+### Stateless research mode
+
+Trusted callers can request the additive research profile with
+`"openclaw": { "mode": "research" }`. The profile uses the selected OpenAI
+model and account through OpenClaw's direct runtime, with a bare system prompt
+and a fail-closed, provider-visible tool surface limited to `web_search` and
+`web_fetch`. Coding-harness tools, including `update_plan`, shell, workspace,
+MCP, app, and collaboration tools, are not exposed.
+
+Research requests accept one current-turn string `input`. They reject client
+`tools`, `tool_choice`, `user`, `previous_response_id`, `store: true`, and the
+`x-openclaw-session-key` header. Response IDs from research runs are not stored
+for continuation.
+
+```json
+{
+  "model": "openclaw",
+  "input": "Research the current status and cite primary sources.",
+  "instructions": "Return a concise evidence-backed answer.",
+  "store": false,
+  "openclaw": { "mode": "research" }
+}
+```
+
 ## Request shape
 
 | Field                                                            | Support                                                                                                                        |
@@ -225,6 +249,13 @@ Event types currently emitted: `response.created`, `response.in_progress`, `resp
 ## Usage
 
 `usage` is populated when the underlying provider reports token counts. OpenClaw normalizes common OpenAI-style aliases before those counters reach downstream status/session surfaces, including `input_tokens` / `output_tokens` and `prompt_tokens` / `completion_tokens`.
+
+Existing counter meanings are unchanged: `input_tokens` remains the provider's
+uncached input count, `output_tokens` remains output, and `total_tokens` remains
+the provider total (or OpenClaw's existing input + output + cache read + cache
+write fallback). Additive `input_tokens_details` reports cache-read and
+cache-write counts, while `output_tokens_details.reasoning_tokens` reports the
+provider reasoning count when available.
 
 ## Errors
 

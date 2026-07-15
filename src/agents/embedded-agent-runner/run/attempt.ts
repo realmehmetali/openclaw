@@ -371,6 +371,7 @@ import {
 import { buildAttemptSystemPrompt } from "./attempt-system-prompt.js";
 import {
   applyEmbeddedAttemptToolsAllow,
+  attestResearchModelToolSurface,
   mergeForcedEmbeddedAttemptToolsAllow,
   resolveEmbeddedAttemptToolConstructionPlan,
   shouldCreateBundleLspRuntimeForAttempt,
@@ -1160,12 +1161,14 @@ export async function runEmbeddedAttempt(
     const sessionLabel = params.sessionKey ?? params.sessionId;
     const contextInjectionMode = resolveContextInjectionMode(params.config, sessionAgentId);
     const isRawModelRun = params.modelRun === true || params.promptMode === "none";
+    const isResearchRun = params.promptMode === "research";
+    const isContextFreeRun = isRawModelRun || isResearchRun;
     if (isRawModelRun && log.isEnabled("debug")) {
       log.debug(
         `raw model run enabled: modelRun=${params.modelRun === true} promptMode=${params.promptMode ?? "unset"}`,
       );
     }
-    const activeContextEngine = isRawModelRun ? undefined : params.contextEngine;
+    const activeContextEngine = isContextFreeRun ? undefined : params.contextEngine;
     if (activeContextEngine && activeContextEngine.info.id !== "legacy") {
       assertContextEngineHostSupport({
         contextEngine: activeContextEngine,
@@ -1248,12 +1251,14 @@ export async function runEmbeddedAttempt(
       toolsEnabled &&
       params.disableTools !== true &&
       !isRawModelRun &&
+      !isResearchRun &&
       params.toolsAllow?.length !== 0 &&
       codeModeConfig.enabled;
     const toolSearchControlsEnabledForRun =
       toolsEnabled &&
       params.disableTools !== true &&
       !isRawModelRun &&
+      !isResearchRun &&
       params.toolsAllow?.length !== 0 &&
       !codeModeControlsEnabledForRun &&
       toolSearchConfig.enabled;
@@ -1482,17 +1487,17 @@ export async function runEmbeddedAttempt(
         hasBootstrapFileAccess: bootstrapHasFileAccess,
       });
     const shouldProbeContinuationSkip =
-      !isRawModelRun &&
+      !isContextFreeRun &&
       contextInjectionMode === "continuation-skip" &&
       !isHeartbeatLifecycleRunKind(params.bootstrapContextRunKind) &&
       (await hasCompletedBootstrapTurnForAttempt(params.sessionFile));
     let preloadedBootstrapFiles: WorkspaceBootstrapFile[] | undefined;
     let bootstrapRouting =
-      shouldProbeContinuationSkip || isRawModelRun || contextInjectionMode === "never"
+      shouldProbeContinuationSkip || isContextFreeRun || contextInjectionMode === "never"
         ? await resolveBootstrapRouting()
         : undefined;
     if (
-      !isRawModelRun &&
+      !isContextFreeRun &&
       contextInjectionMode !== "never" &&
       (bootstrapRouting === undefined || bootstrapRouting.bootstrapMode === "full")
     ) {
@@ -1517,7 +1522,7 @@ export async function runEmbeddedAttempt(
     } = await resolveAttemptBootstrapContext({
       // modelRun is a provider probe, not an agent turn. Keep AGENTS/BOOTSTRAP
       // context out even when the gateway is exercising the embedded runtime.
-      contextInjectionMode: isRawModelRun ? "never" : contextInjectionMode,
+      contextInjectionMode: isContextFreeRun ? "never" : contextInjectionMode,
       bootstrapContextMode: params.bootstrapContextMode,
       bootstrapContextRunKind: params.bootstrapContextRunKind ?? "default",
       bootstrapMode,
@@ -1849,6 +1854,9 @@ export async function runEmbeddedAttempt(
       sessionId: params.sessionId,
     });
     effectiveTools = [...toolSearchSchemaProjection.tools];
+    if (isResearchRun) {
+      attestResearchModelToolSurface(effectiveTools);
+    }
     if (toolSearch.compacted && !toolSearch.catalogReused) {
       prepStages.mark(codeModeControlsEnabledForRun ? "code-mode" : "tool-search");
       log.info(
@@ -2020,7 +2028,8 @@ export async function runEmbeddedAttempt(
     const promptSurface = resolveAgentPromptSurfaceForSessionKey(params.sessionKey);
 
     // When toolsAllow is set, use minimal prompt and strip skills catalog
-    const effectivePromptMode = params.toolsAllow?.length ? ("minimal" as const) : promptMode;
+    const effectivePromptMode =
+      params.toolsAllow?.length && promptMode !== "research" ? ("minimal" as const) : promptMode;
     const effectiveSkillsPrompt = params.toolsAllow?.length ? undefined : skillsPrompt;
     const openClawReferences = await resolveOpenClawReferencePaths({
       workspaceDir: effectiveWorkspace,
@@ -2056,15 +2065,16 @@ export async function runEmbeddedAttempt(
       agentId: sessionAgentId,
       trigger: promptContributionTrigger,
     };
-    const promptContribution =
-      params.runtimePlan?.prompt.resolveSystemPromptContribution(promptContributionContext) ??
-      resolveProviderSystemPromptContribution({
-        provider: params.provider,
-        config: params.config,
-        workspaceDir: effectiveWorkspace,
-        runtimeHandle: getProviderRuntimeHandle(),
-        context: promptContributionContext,
-      });
+    const promptContribution = isResearchRun
+      ? undefined
+      : (params.runtimePlan?.prompt.resolveSystemPromptContribution(promptContributionContext) ??
+        resolveProviderSystemPromptContribution({
+          provider: params.provider,
+          config: params.config,
+          workspaceDir: effectiveWorkspace,
+          runtimeHandle: getProviderRuntimeHandle(),
+          context: promptContributionContext,
+        }));
 
     const bootstrapTruncationNotice = buildBootstrapPromptWarningNotice(
       bootstrapPromptWarning.lines,

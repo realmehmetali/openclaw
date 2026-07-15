@@ -994,6 +994,21 @@ describe("buildAgentSystemPrompt", () => {
     expect(rawPrompt).not.toContain("## Proactive Sub-Agent Orchestration");
   });
 
+  it("builds a bare research prompt without workspace or coding context", () => {
+    const prompt = buildAgentSystemPrompt({
+      workspaceDir: "/private/repository",
+      toolNames: ["web_search", "web_fetch"],
+      promptMode: "research",
+      extraSystemPrompt: "Return a cited verdict.",
+    });
+
+    expect(prompt).toContain("You are a research assistant running inside OpenClaw.");
+    expect(prompt).toContain("Return a cited verdict.");
+    expect(prompt).not.toContain("/private/repository");
+    expect(prompt).not.toContain("## Tools");
+    expect(prompt).not.toContain("## Safety");
+  });
+
   it("omits prefer delegation guidance when sessions_spawn is unavailable", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/openclaw",

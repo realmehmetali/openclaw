@@ -51,6 +51,27 @@ const OPENCLAW_TOOL_FACTORY_NAMES = new Set([
   "web_search",
 ]);
 
+const RESEARCH_MODEL_TOOL_NAMES = new Set(["web_fetch", "web_search"]);
+
+/**
+ * Fails closed unless the complete provider-visible research surface contains
+ * web search and no non-web tool. This is intentionally applied after catalog
+ * and runtime projection, not merely to the requested allowlist.
+ */
+export function attestResearchModelToolSurface<T extends { name: string }>(
+  tools: readonly T[],
+): string[] {
+  const names = [...new Set(tools.map((tool) => normalizeToolName(tool.name)))].toSorted();
+  const unexpected = names.filter((name) => !RESEARCH_MODEL_TOOL_NAMES.has(name));
+  if (unexpected.length > 0) {
+    throw new Error(`research mode rejected non-web model tools: ${unexpected.join(", ")}`);
+  }
+  if (!names.includes("web_search")) {
+    throw new Error("research mode requires the web_search model tool");
+  }
+  return names;
+}
+
 const ALL_CODING_TOOL_CONSTRUCTION_PLAN: OpenClawCodingToolConstructionPlan = {
   includeBaseCodingTools: true,
   includeShellTools: true,

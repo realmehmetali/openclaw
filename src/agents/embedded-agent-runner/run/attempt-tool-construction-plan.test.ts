@@ -2,11 +2,33 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEmbeddedAttemptToolsAllow,
+  attestResearchModelToolSurface,
   mergeForcedEmbeddedAttemptToolsAllow,
   resolveEmbeddedAttemptToolConstructionPlan,
   shouldCreateBundleLspRuntimeForAttempt,
   shouldCreateBundleMcpRuntimeForAttempt,
 } from "./attempt-tool-construction-plan.js";
+
+describe("attestResearchModelToolSurface", () => {
+  it("accepts only the complete web research surface", () => {
+    expect(attestResearchModelToolSurface([{ name: "web_search" }, { name: "web_fetch" }])).toEqual(
+      ["web_fetch", "web_search"],
+    );
+    expect(attestResearchModelToolSurface([{ name: "web_search" }])).toEqual(["web_search"]);
+  });
+
+  it("rejects update_plan and every other non-web tool", () => {
+    expect(() =>
+      attestResearchModelToolSurface([{ name: "web_search" }, { name: "update_plan" }]),
+    ).toThrow("research mode rejected non-web model tools: update_plan");
+  });
+
+  it("rejects a surface without web search", () => {
+    expect(() => attestResearchModelToolSurface([{ name: "web_fetch" }])).toThrow(
+      "research mode requires the web_search model tool",
+    );
+  });
+});
 
 type EmbeddedAttemptToolConstructionPlan = ReturnType<
   typeof resolveEmbeddedAttemptToolConstructionPlan

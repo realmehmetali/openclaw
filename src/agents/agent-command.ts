@@ -1691,11 +1691,14 @@ async function agentCommandInternal(
         modelId: model,
         agentId: sessionAgentId,
         sessionKey,
-        agentHarnessRuntimeOverride: resolveSessionRuntimeOverrideForProvider({
-          provider,
-          entry: sessionEntry,
-          cfg,
-        }),
+        agentHarnessRuntimeOverride:
+          opts.promptMode === "research"
+            ? "openclaw"
+            : resolveSessionRuntimeOverrideForProvider({
+                provider,
+                entry: sessionEntry,
+                cfg,
+              }),
         workspaceDir,
       });
 
@@ -1715,7 +1718,8 @@ async function agentCommandInternal(
           });
           const acceptedAuthProviders = listOpenAIAuthProfileProvidersForAgentRuntime({
             provider: providerForAuthProfileValidation,
-            harnessRuntime: validationHarnessPolicy.runtime,
+            harnessRuntime:
+              opts.promptMode === "research" ? "openclaw" : validationHarnessPolicy.runtime,
             config: cfg,
           }).map((candidateProvider) =>
             pluginsEnabled
@@ -2087,11 +2091,13 @@ async function agentCommandInternal(
             sessionId,
             sessionKey: sessionKey ?? sessionId,
             resolveAgentHarnessRuntimeOverride: (candidateProvider) =>
-              resolveSessionRuntimeOverrideForProvider({
-                provider: candidateProvider,
-                entry: sessionEntryForAttempt,
-                cfg,
-              }),
+              opts.promptMode === "research"
+                ? "openclaw"
+                : resolveSessionRuntimeOverrideForProvider({
+                    provider: candidateProvider,
+                    entry: sessionEntryForAttempt,
+                    cfg,
+                  }),
             prepareAgentHarnessRuntime: async ({
               provider: providerValue,
               model: modelValue,
@@ -2153,11 +2159,14 @@ async function agentCommandInternal(
                 sessionEntry,
               });
               const fastMode = opts.fastMode ?? fastModeState.mode;
-              const agentHarnessRuntimeOverride = resolveSessionRuntimeOverrideForProvider({
-                provider: providerOverride,
-                entry: attemptSessionEntry,
-                cfg,
-              });
+              const agentHarnessRuntimeOverride =
+                opts.promptMode === "research"
+                  ? "openclaw"
+                  : resolveSessionRuntimeOverrideForProvider({
+                      provider: providerOverride,
+                      entry: attemptSessionEntry,
+                      cfg,
+                    });
               const candidateRuntime = resolveEffectiveAgentRuntime({
                 cfg,
                 provider: providerOverride,

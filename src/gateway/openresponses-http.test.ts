@@ -495,6 +495,41 @@ describe("OpenResponses HTTP API (e2e)", () => {
       expect((optsString as { message?: string } | undefined)?.message).toBe("hello world");
       await ensureResponseConsumed(resString);
 
+      mockAgentOnce([{ text: "researched" }]);
+      const resResearch = await postResponses(port, {
+        model: "openclaw",
+        input: "Research this current event.",
+        instructions: "Return citations.",
+        openclaw: { mode: "research" },
+        store: false,
+      });
+      expect(resResearch.status).toBe(200);
+      const optsResearch = firstAgentOpts();
+      expect(optsResearch).toMatchObject({
+        message: "Research this current event.",
+        extraSystemPrompt: "Return citations.",
+        promptMode: "research",
+        bootstrapContextMode: "lightweight",
+        toolsAllow: ["web_search", "web_fetch"],
+        suppressPromptPersistence: true,
+        sessionEffects: "internal",
+      });
+      await ensureResponseConsumed(resResearch);
+
+      agentCommand.mockClear();
+      const resResearchSession = await postResponses(
+        port,
+        {
+          model: "openclaw",
+          input: "Research this current event.",
+          openclaw: { mode: "research" },
+        },
+        { "x-openclaw-session-key": "agent:main:openresponses:reused" },
+      );
+      expect(resResearchSession.status).toBe(400);
+      expect(agentCommand).toHaveBeenCalledTimes(0);
+      await ensureResponseConsumed(resResearchSession);
+
       mockAgentOnce([{ text: "hello" }]);
       const resArray = await postResponses(port, {
         model: "openclaw",
@@ -830,7 +865,7 @@ describe("OpenResponses HTTP API (e2e)", () => {
 
       mockAgentOnce([{ text: "ok" }], {
         agentMeta: {
-          usage: { input: 3, output: 5, cacheRead: 1, cacheWrite: 1 },
+          usage: { input: 3, output: 5, cacheRead: 1, cacheWrite: 1, reasoningTokens: 2 },
         },
       });
       const resUsage = await postResponses(port, {
@@ -840,7 +875,13 @@ describe("OpenResponses HTTP API (e2e)", () => {
       });
       expect(resUsage.status).toBe(200);
       const usageJson = (await resUsage.json()) as Record<string, unknown>;
-      expect(usageJson.usage).toEqual({ input_tokens: 3, output_tokens: 5, total_tokens: 10 });
+      expect(usageJson.usage).toEqual({
+        input_tokens: 3,
+        input_tokens_details: { cached_tokens: 1, cache_write_tokens: 1 },
+        output_tokens: 5,
+        output_tokens_details: { reasoning_tokens: 2 },
+        total_tokens: 10,
+      });
       await ensureResponseConsumed(resUsage);
 
       mockAgentOnce([{ text: "hello" }]);
