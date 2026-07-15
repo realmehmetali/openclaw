@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { isDirectRunUrl } from "./lib/direct-run.mjs";
 import { acquireLocalHeavyCheckLockSync } from "./lib/local-heavy-check-runtime.mjs";
 
@@ -84,6 +85,38 @@ export function buildChildEnv(entry, baseEnv, scratchDir, index) {
   return childEnv;
 }
 
+const MAX_PENDING_LINE_CHARS = 1_000_000;
+
+function relayChildStream(stream, label) {
+  const decoder = new StringDecoder("utf8");
+  let pending = "";
+  const writeLine = (line) => {
+    if (!process.stdout.write(`[shard:${label}] ${line}\n`)) {
+      stream.pause();
+      process.stdout.once("drain", () => stream.resume());
+    }
+  };
+  stream.on("data", (chunk) => {
+    pending += decoder.write(chunk);
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      writeLine(line);
+    }
+    if (pending.length > MAX_PENDING_LINE_CHARS) {
+      writeLine(pending);
+      pending = "";
+    }
+  });
+  return () => {
+    pending += decoder.end();
+    if (pending !== "") {
+      writeLine(pending);
+      pending = "";
+    }
+  };
+}
+
 function runChild(args, childEnv, label) {
   return new Promise((resolve) => {
     const child = spawn("pnpm", ["exec", "node", "scripts/test-projects.mjs", ...args], {
@@ -92,32 +125,10 @@ function runChild(args, childEnv, label) {
     });
     // Stream with a per-line label instead of buffering: children can run
     // whole suites for hours and verbose output must not accumulate on the
-    // wrapper heap. Only a partial trailing line is retained per stream.
-    const makeLinePrefixer = () => {
-      let pending = "";
-      return {
-        flush: () => {
-          if (pending !== "") {
-            process.stdout.write(`[shard:${label}] ${pending}\n`);
-            pending = "";
-          }
-        },
-        write: (chunk) => {
-          pending += chunk.toString("utf8");
-          const lines = pending.split("\n");
-          pending = lines.pop() ?? "";
-          for (const line of lines) {
-            process.stdout.write(`[shard:${label}] ${line}\n`);
-          }
-        },
-      };
-    };
-    const flushers = [];
-    for (const stream of [child.stdout, child.stderr]) {
-      const prefixer = makeLinePrefixer();
-      stream.on("data", prefixer.write);
-      flushers.push(prefixer.flush);
-    }
+    // wrapper heap. Backpressure pauses the child stream while stdout drains,
+    // and an oversized newline-free tail is force-flushed so the pending
+    // partial line stays bounded too.
+    const flushers = [child.stdout, child.stderr].map((stream) => relayChildStream(stream, label));
     process.stdout.write(`[shard:${label}] begin\n`);
     child.on("close", (code) => {
       for (const flush of flushers) {
