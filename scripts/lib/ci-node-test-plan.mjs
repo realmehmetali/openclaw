@@ -28,80 +28,93 @@ const GATEWAY_STARTUP_HEALTH_RUNTIME_ENV = {
 const MAX_BUNDLED_NODE_TEST_PATTERNS = 64;
 // PR-only bundles trade a little serial work for fewer ephemeral runner registrations.
 // Keep runner classes and subprocess isolation intact while bounding each combined job.
-const COMPACT_NODE_TEST_JOB_SECONDS = 240;
+const COMPACT_NODE_TEST_JOB_SECONDS = 260;
 const COMPACT_NODE_TEST_JOB_GROUPS = 10;
 const COMPACT_TOOLING_NODE_TEST_GROUPS = 4;
 const COMPACT_WHOLE_NODE_TEST_TIMEOUT_MINUTES = 120;
 const AUTO_REPLY_COMMANDS_STRIPES = 3;
-// Advisory serial-runtime estimates (seconds) per split shard, measured from
-// Blacksmith compact PR runs. Packing only: a stale entry skews job balance
-// but never correctness. Unknown shards fall back to a per-file estimate.
+// Advisory runtime estimates (seconds) per split shard, measured from a
+// Blacksmith compact PR run under two-plans-per-job concurrency (run
+// 29395969440). Packing only: a stale entry skews job balance but never
+// correctness. Unknown shards fall back to a per-file estimate.
 const COMPACT_GROUP_SECONDS_HINTS = new Map([
-  ["agentic-agents-core-auth", 27],
-  ["agentic-agents-core-models", 33],
-  ["agentic-agents-core-runner-commands", 55],
-  ["agentic-agents-core-runner-embedded", 90],
-  ["agentic-agents-core-runner-sessions", 40],
-  ["agentic-agents-core-runtime", 57],
-  ["agentic-agents-core-subagents", 19],
-  ["agentic-agents-core-tools", 40],
-  ["agentic-agents-embedded", 37],
-  ["agentic-agents-support", 52],
-  ["agentic-agents-tools", 28],
-  ["agentic-cli", 60],
+  ["agentic-agents-core-auth", 28],
+  ["agentic-agents-core-isolated", 12],
+  ["agentic-agents-core-models", 48],
+  ["agentic-agents-core-runner-cli", 120],
+  ["agentic-agents-core-runner-commands", 38],
+  ["agentic-agents-core-runner-embedded", 27],
+  ["agentic-agents-core-runner-sessions", 120],
+  ["agentic-agents-core-runtime", 81],
+  ["agentic-agents-core-subagents", 30],
+  ["agentic-agents-core-tools", 41],
+  ["agentic-agents-embedded", 69],
+  ["agentic-agents-support", 104],
+  ["agentic-agents-tools", 43],
+  ["agentic-cli", 70],
   ["agentic-command-support", 30],
-  ["agentic-commands-agent-channel", 35],
-  ["agentic-commands-doctor", 10],
+  ["agentic-commands-agent-channel", 43],
+  ["agentic-commands-doctor", 26],
   ["agentic-commands-doctor-auth", 8],
-  ["agentic-commands-doctor-config-state", 42],
-  ["agentic-commands-doctor-gateway", 17],
-  ["agentic-commands-doctor-sessions-cron", 19],
-  ["agentic-commands-doctor-whatsapp", 12],
-  ["agentic-commands-models", 11],
-  ["agentic-commands-onboard-config", 14],
-  ["agentic-commands-status-tools", 22],
-  ["agentic-control-plane-agent-chat", 38],
-  ["agentic-control-plane-auth-node", 62],
-  ["agentic-control-plane-http-models", 37],
-  ["agentic-control-plane-http-plugin-ws", 25],
-  ["agentic-control-plane-runtime-cron", 18],
-  ["agentic-control-plane-runtime-events", 20],
-  ["agentic-control-plane-runtime-shared-token", 23],
-  ["agentic-control-plane-startup-core", 52],
-  ["agentic-gateway-core", 80],
-  ["agentic-gateway-methods", 53],
-  ["agentic-plugin-sdk", 36],
-  ["auto-reply-core-top-level", 17],
-  ["auto-reply-reply-agent-runner", 24],
-  ["auto-reply-reply-commands-1", 60],
-  ["auto-reply-reply-commands-2", 60],
-  ["auto-reply-reply-commands-3", 60],
-  ["auto-reply-reply-dispatch", 34],
-  ["auto-reply-reply-session", 14],
-  ["auto-reply-reply-state-routing", 18],
-  ["core-runtime-cron-core", 12],
-  ["core-runtime-cron-isolated-agent", 47],
-  ["core-runtime-cron-service", 15],
-  ["core-runtime-hooks", 9],
-  ["core-runtime-infra-approval-exec", 24],
-  ["core-runtime-infra-channel-plugin", 22],
-  ["core-runtime-infra-heartbeat-runner", 28],
-  ["core-runtime-infra-outbound-core", 35],
-  ["core-runtime-infra-process", 60],
-  ["core-runtime-infra-storage-state", 18],
-  ["core-runtime-infra-system-runtime", 23],
-  ["core-runtime-media-ui", 110],
-  ["core-runtime-secrets", 24],
-  ["core-runtime-shared", 35],
-  ["core-runtime-tui-pty", 75],
-  ["core-tooling-1", 70],
-  ["core-tooling-2", 70],
-  ["core-tooling-3", 70],
-  ["core-tooling-4", 70],
-  ["core-tooling-isolated", 30],
-  ["core-unit-fast", 115],
-  ["core-unit-src-security", 90],
-  ["core-unit-support", 13],
+  ["agentic-commands-doctor-config-state", 58],
+  ["agentic-commands-doctor-gateway", 6],
+  ["agentic-commands-doctor-plugins-tools", 14],
+  ["agentic-commands-doctor-sessions-cron", 22],
+  ["agentic-commands-models", 17],
+  ["agentic-commands-onboard-config", 25],
+  ["agentic-commands-status-tools", 19],
+  ["agentic-control-plane-agent-chat", 74],
+  ["agentic-control-plane-auth-node", 105],
+  ["agentic-control-plane-http-models", 34],
+  ["agentic-control-plane-http-plugin-ws", 28],
+  ["agentic-control-plane-runtime-config", 32],
+  ["agentic-control-plane-runtime-cron", 22],
+  ["agentic-control-plane-runtime-server", 40],
+  ["agentic-control-plane-runtime-state", 29],
+  ["agentic-control-plane-runtime-ui-tools", 23],
+  ["agentic-control-plane-startup-core", 85],
+  ["agentic-control-plane-startup-health-runtime", 20],
+  ["agentic-control-plane-startup-restart-close", 19],
+  ["agentic-gateway-core", 112],
+  ["agentic-gateway-methods", 90],
+  ["agentic-plugin-sdk", 52],
+  ["auto-reply-core-top-level", 26],
+  ["auto-reply-reply-agent-runner", 33],
+  ["auto-reply-reply-commands-1", 179],
+  ["auto-reply-reply-commands-2", 39],
+  ["auto-reply-reply-commands-3", 28],
+  ["auto-reply-reply-dispatch", 41],
+  ["auto-reply-reply-session", 38],
+  ["auto-reply-reply-state-routing", 22],
+  ["core-runtime-cron-core", 29],
+  ["core-runtime-cron-isolated-agent", 55],
+  ["core-runtime-cron-service", 13],
+  ["core-runtime-hooks", 11],
+  ["core-runtime-infra-approval-exec", 35],
+  ["core-runtime-infra-channel-plugin", 20],
+  ["core-runtime-infra-heartbeat-runner", 44],
+  ["core-runtime-infra-net-install", 15],
+  ["core-runtime-infra-outbound-actions", 15],
+  ["core-runtime-infra-outbound-core", 37],
+  ["core-runtime-infra-process", 75],
+  ["core-runtime-infra-provider-push", 21],
+  ["core-runtime-infra-storage-state", 41],
+  ["core-runtime-infra-system-runtime", 29],
+  ["core-runtime-media-ui", 123],
+  ["core-runtime-secrets", 30],
+  ["core-runtime-shared", 49],
+  // PTY timing tests inflate badly next to co-runners; keep this group in a
+  // lightly packed bin so its lane stays close to solo runtime.
+  ["core-runtime-tui-pty", 200],
+  ["core-tooling-1", 88],
+  ["core-tooling-2", 84],
+  ["core-tooling-3", 100],
+  ["core-tooling-4", 79],
+  ["core-tooling-docker", 6],
+  ["core-tooling-isolated", 50],
+  ["core-unit-fast", 157],
+  ["core-unit-src-security", 149],
+  ["core-unit-support", 28],
 ]);
 const DEFAULT_WHOLE_GROUP_SECONDS = 25;
 const DEFAULT_SECONDS_PER_TEST_FILE = 0.5;
@@ -137,6 +150,7 @@ const KEEP_LARGE_NODE_TEST_RUNNER = new Set([
   "agentic-agents-core-subagents",
   "agentic-agents-embedded",
   "agentic-agents-support",
+  "agentic-agents-core-runner-cli",
   "agentic-agents-core-runner-commands",
   "agentic-agents-core-runner-embedded",
   "agentic-agents-core-runner-sessions",
@@ -382,7 +396,10 @@ function resolveAgentCoreShardName(file) {
   ) {
     return "agentic-agents-core-runner-commands";
   }
-  if (name.startsWith("cli-runner") || name.includes("session")) {
+  if (name.startsWith("cli-runner")) {
+    return "agentic-agents-core-runner-cli";
+  }
+  if (name.includes("session")) {
     return "agentic-agents-core-runner-sessions";
   }
   return "agentic-agents-core-runtime";
@@ -405,6 +422,7 @@ function createAgentCoreSplitShards() {
     "agentic-agents-core-models",
     "agentic-agents-core-tools",
     "agentic-agents-core-subagents",
+    "agentic-agents-core-runner-cli",
     "agentic-agents-core-runner-commands",
     "agentic-agents-core-runner-embedded",
     "agentic-agents-core-runner-sessions",
