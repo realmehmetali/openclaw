@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   buildQualityGatewayConfig,
@@ -39,4 +40,12 @@ test("quality gateway is bounded, stateless and research-only", () => {
 test("quality gateway rejects invalid ports", () => {
   assert.throws(() => parseQualityGatewayPort("0"), /integer from 1 to 65535/);
   assert.throws(() => parseQualityGatewayPort("abc"), /integer from 1 to 65535/);
+});
+
+test("production image contains the quality gateway entrypoint and config", () => {
+  const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  assert.match(
+    dockerfile,
+    /COPY --from=runtime-assets[^\n]*render-quality-gateway-config\.mjs[^\n]*render-quality-gateway\.mjs \.\/scripts\//,
+  );
 });
