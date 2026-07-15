@@ -28,11 +28,94 @@ const GATEWAY_STARTUP_HEALTH_RUNTIME_ENV = {
 const MAX_BUNDLED_NODE_TEST_PATTERNS = 64;
 // PR-only bundles trade a little serial work for fewer ephemeral runner registrations.
 // Keep runner classes and subprocess isolation intact while bounding each combined job.
-const COMPACT_NODE_TEST_JOB_WEIGHT = 256;
+const COMPACT_NODE_TEST_JOB_SECONDS = 240;
 const COMPACT_NODE_TEST_JOB_GROUPS = 10;
-const COMPACT_TOOLING_NODE_TEST_GROUPS = 3;
-const COMPACT_WHOLE_NODE_TEST_JOB_GROUPS = 8;
+const COMPACT_TOOLING_NODE_TEST_GROUPS = 4;
 const COMPACT_WHOLE_NODE_TEST_TIMEOUT_MINUTES = 120;
+const AUTO_REPLY_COMMANDS_STRIPES = 3;
+// Advisory serial-runtime estimates (seconds) per split shard, measured from
+// Blacksmith compact PR runs. Packing only: a stale entry skews job balance
+// but never correctness. Unknown shards fall back to a per-file estimate.
+const COMPACT_GROUP_SECONDS_HINTS = new Map([
+  ["agentic-agents-core-auth", 27],
+  ["agentic-agents-core-models", 33],
+  ["agentic-agents-core-runner-commands", 55],
+  ["agentic-agents-core-runner-embedded", 90],
+  ["agentic-agents-core-runner-sessions", 40],
+  ["agentic-agents-core-runtime", 57],
+  ["agentic-agents-core-subagents", 19],
+  ["agentic-agents-core-tools", 40],
+  ["agentic-agents-embedded", 37],
+  ["agentic-agents-support", 52],
+  ["agentic-agents-tools", 28],
+  ["agentic-cli", 60],
+  ["agentic-command-support", 30],
+  ["agentic-commands-agent-channel", 35],
+  ["agentic-commands-doctor", 10],
+  ["agentic-commands-doctor-auth", 8],
+  ["agentic-commands-doctor-config-state", 42],
+  ["agentic-commands-doctor-gateway", 17],
+  ["agentic-commands-doctor-sessions-cron", 19],
+  ["agentic-commands-doctor-whatsapp", 12],
+  ["agentic-commands-models", 11],
+  ["agentic-commands-onboard-config", 14],
+  ["agentic-commands-status-tools", 22],
+  ["agentic-control-plane-agent-chat", 38],
+  ["agentic-control-plane-auth-node", 62],
+  ["agentic-control-plane-http-models", 37],
+  ["agentic-control-plane-http-plugin-ws", 25],
+  ["agentic-control-plane-runtime-cron", 18],
+  ["agentic-control-plane-runtime-events", 20],
+  ["agentic-control-plane-runtime-shared-token", 23],
+  ["agentic-control-plane-startup-core", 52],
+  ["agentic-gateway-core", 80],
+  ["agentic-gateway-methods", 53],
+  ["agentic-plugin-sdk", 36],
+  ["auto-reply-core-top-level", 17],
+  ["auto-reply-reply-agent-runner", 24],
+  ["auto-reply-reply-commands-1", 60],
+  ["auto-reply-reply-commands-2", 60],
+  ["auto-reply-reply-commands-3", 60],
+  ["auto-reply-reply-dispatch", 34],
+  ["auto-reply-reply-session", 14],
+  ["auto-reply-reply-state-routing", 18],
+  ["core-runtime-cron-core", 12],
+  ["core-runtime-cron-isolated-agent", 47],
+  ["core-runtime-cron-service", 15],
+  ["core-runtime-hooks", 9],
+  ["core-runtime-infra-approval-exec", 24],
+  ["core-runtime-infra-channel-plugin", 22],
+  ["core-runtime-infra-heartbeat-runner", 28],
+  ["core-runtime-infra-outbound-core", 35],
+  ["core-runtime-infra-process", 60],
+  ["core-runtime-infra-storage-state", 18],
+  ["core-runtime-infra-system-runtime", 23],
+  ["core-runtime-media-ui", 110],
+  ["core-runtime-secrets", 24],
+  ["core-runtime-shared", 35],
+  ["core-runtime-tui-pty", 75],
+  ["core-tooling-1", 70],
+  ["core-tooling-2", 70],
+  ["core-tooling-3", 70],
+  ["core-tooling-4", 70],
+  ["core-tooling-isolated", 30],
+  ["core-unit-fast", 115],
+  ["core-unit-src-security", 90],
+  ["core-unit-support", 13],
+]);
+const DEFAULT_WHOLE_GROUP_SECONDS = 25;
+const DEFAULT_SECONDS_PER_TEST_FILE = 0.5;
+
+function estimateCompactGroupSeconds(group) {
+  const hint = COMPACT_GROUP_SECONDS_HINTS.get(group.shard_name);
+  if (hint !== undefined) {
+    return hint;
+  }
+  if (Array.isArray(group.includePatterns)) {
+    return Math.max(3, Math.round(group.includePatterns.length * DEFAULT_SECONDS_PER_TEST_FILE));
+  }
+  return DEFAULT_WHOLE_GROUP_SECONDS;
+}
 const TOOLING_CONFIG = "test/vitest/vitest.tooling.config.ts";
 const TOOLING_DOCKER_TEST_FILE = "test/scripts/docker-build-helper.test.ts";
 const TOOLING_ISOLATED_CONFIG = "test/vitest/vitest.tooling-isolated.config.ts";
@@ -40,7 +123,9 @@ const TOOLING_ISOLATED_CONFIG = "test/vitest/vitest.tooling-isolated.config.ts";
 // shards first so short alphabetical groups cannot leave them on the tail.
 const FULL_NODE_TEST_ADMISSION_PRIORITY = new Map([
   ["core-tooling", 0],
-  ["auto-reply-reply-commands", 1],
+  ["auto-reply-reply-commands-1", 1],
+  ["auto-reply-reply-commands-2", 1],
+  ["auto-reply-reply-commands-3", 1],
 ]);
 // Commands and cron run non-isolated, so keep their split shards as separate
 // processes. Combining their include lists can retain test state across groups.
@@ -52,7 +137,9 @@ const KEEP_LARGE_NODE_TEST_RUNNER = new Set([
   "agentic-agents-core-subagents",
   "agentic-agents-embedded",
   "agentic-agents-support",
-  "agentic-agents-core-runner",
+  "agentic-agents-core-runner-commands",
+  "agentic-agents-core-runner-embedded",
+  "agentic-agents-core-runner-sessions",
   "agentic-agents-core-tools",
   "agentic-control-plane-startup-core",
   "agentic-gateway-core",
@@ -103,12 +190,28 @@ function createAutoReplyReplySplitShards() {
   }
 
   return Object.entries(groups)
-    .map(([groupName, includePatterns]) => ({
-      configs: ["test/vitest/vitest.auto-reply-reply.config.ts"],
-      includePatterns,
-      requiresDist: false,
-      shardName: groupName,
-    }))
+    .flatMap(([groupName, includePatterns]) => {
+      // The commands bucket alone serializes ~3 minutes; stripe it so packing
+      // can spread that runtime across jobs.
+      if (groupName === "auto-reply-reply-commands") {
+        return createStripedBatches(includePatterns, AUTO_REPLY_COMMANDS_STRIPES).map(
+          (batch, index) => ({
+            configs: ["test/vitest/vitest.auto-reply-reply.config.ts"],
+            includePatterns: batch,
+            requiresDist: false,
+            shardName: `${groupName}-${index + 1}`,
+          }),
+        );
+      }
+      return [
+        {
+          configs: ["test/vitest/vitest.auto-reply-reply.config.ts"],
+          includePatterns,
+          requiresDist: false,
+          shardName: groupName,
+        },
+      ];
+    })
     .filter((shard) => shard.includePatterns.length > 0);
 }
 
@@ -267,15 +370,20 @@ function resolveAgentCoreShardName(file) {
   ) {
     return "agentic-agents-core-subagents";
   }
+  // The former single "core-runner" bucket serialized ~3 minutes of tests in
+  // one group; keep these three slices separate so packing can balance them.
+  if (name.startsWith("embedded-agent-runner")) {
+    return "agentic-agents-core-runner-embedded";
+  }
   if (
-    name.startsWith("embedded-agent-runner") ||
-    name.startsWith("cli-runner") ||
     name.startsWith("agent-command") ||
     name.startsWith("command") ||
-    name.includes("compaction") ||
-    name.includes("session")
+    name.includes("compaction")
   ) {
-    return "agentic-agents-core-runner";
+    return "agentic-agents-core-runner-commands";
+  }
+  if (name.startsWith("cli-runner") || name.includes("session")) {
+    return "agentic-agents-core-runner-sessions";
   }
   return "agentic-agents-core-runtime";
 }
@@ -297,7 +405,9 @@ function createAgentCoreSplitShards() {
     "agentic-agents-core-models",
     "agentic-agents-core-tools",
     "agentic-agents-core-subagents",
-    "agentic-agents-core-runner",
+    "agentic-agents-core-runner-commands",
+    "agentic-agents-core-runner-embedded",
+    "agentic-agents-core-runner-sessions",
     "agentic-agents-core-runtime",
   ]
     .map((shardName) => ({
@@ -1196,60 +1306,29 @@ function createCompactNodeTestShardBundles(options = {}) {
 
   const compactJobs = [];
   for (const groups of groupsByRunner.values()) {
+    // First-fit decreasing on estimated serial seconds keeps every job near
+    // the same runtime; the old per-file weights let one 3-minute group land
+    // next to nine trivial ones and own the PR wall clock.
     const bins = [];
     const sortedGroups = groups.toSorted(
       (a, b) =>
-        (b.includePatterns?.length ?? 1) - (a.includePatterns?.length ?? 1) ||
+        estimateCompactGroupSeconds(b) - estimateCompactGroupSeconds(a) ||
         a.shard_name.localeCompare(b.shard_name),
     );
-    for (const group of sortedGroups.filter((candidate) => candidate.includePatterns)) {
-      const weight = group.includePatterns.length;
+    for (const group of sortedGroups) {
+      const weight = estimateCompactGroupSeconds(group);
       const bin = bins.find(
         (candidate) =>
           candidate.groups.length < COMPACT_NODE_TEST_JOB_GROUPS &&
-          candidate.weight + weight <= COMPACT_NODE_TEST_JOB_WEIGHT,
+          candidate.weight + weight <= COMPACT_NODE_TEST_JOB_SECONDS,
       );
       if (bin) {
         bin.groups.push(group);
         bin.weight += weight;
+        bin.hasWholeConfigGroup ||= !group.includePatterns;
       } else {
-        bins.push({ groups: [group], weight });
+        bins.push({ groups: [group], hasWholeConfigGroup: !group.includePatterns, weight });
       }
-    }
-
-    const wholeGroups = sortedGroups.filter((candidate) => !candidate.includePatterns);
-    const wholeJobCount = Math.ceil(wholeGroups.length / COMPACT_WHOLE_NODE_TEST_JOB_GROUPS);
-    // A lone whole-config job serializes every fixed suite and owns PR wall time.
-    // Fold it into same-runner jobs when caps allow, retaining the whole-config timeout.
-    const canSpreadWholeGroups =
-      wholeJobCount === 1 &&
-      bins.length > 1 &&
-      bins.every(
-        (bin) =>
-          bin.groups.length + Math.ceil(wholeGroups.length / bins.length) <=
-          COMPACT_NODE_TEST_JOB_GROUPS,
-      );
-    const wholeGroupBatches = canSpreadWholeGroups
-      ? []
-      : createStripedBatches(wholeGroups, wholeJobCount);
-    if (canSpreadWholeGroups) {
-      for (const [index, group] of wholeGroups.entries()) {
-        const bin = bins[index % bins.length];
-        bin.groups.push(group);
-        bin.timeoutMinutes = COMPACT_WHOLE_NODE_TEST_TIMEOUT_MINUTES;
-      }
-    }
-    for (const [index, groupBatch] of wholeGroupBatches.entries()) {
-      const runnerClass = groupBatch[0].runner.includes("-8vcpu-") ? "large" : "small";
-      const distSuffix = groupBatch[0].requiresDist ? "-dist" : "";
-      compactJobs.push({
-        checkName: `checks-node-compact-${runnerClass}${distSuffix}-whole-${index + 1}`,
-        groups: groupBatch,
-        requiresDist: groupBatch[0].requiresDist,
-        runner: groupBatch[0].runner,
-        shardName: `compact-${runnerClass}${distSuffix}-whole-${index + 1}`,
-        timeoutMinutes: COMPACT_WHOLE_NODE_TEST_TIMEOUT_MINUTES,
-      });
     }
 
     for (const [index, bin] of bins.entries()) {
@@ -1260,8 +1339,11 @@ function createCompactNodeTestShardBundles(options = {}) {
         groups: bin.groups,
         requiresDist: bin.groups[0].requiresDist,
         runner: bin.groups[0].runner,
-        shardName: `compact-${runnerClass}-${index + 1}`,
-        ...(bin.timeoutMinutes ? { timeoutMinutes: bin.timeoutMinutes } : {}),
+        shardName: `compact-${runnerClass}${distSuffix}-${index + 1}`,
+        // Whole-config groups run entire suites; keep their generous timeout.
+        ...(bin.hasWholeConfigGroup
+          ? { timeoutMinutes: COMPACT_WHOLE_NODE_TEST_TIMEOUT_MINUTES }
+          : {}),
       });
     }
   }
