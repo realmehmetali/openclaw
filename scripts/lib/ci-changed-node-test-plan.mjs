@@ -49,8 +49,11 @@ const QA_SMOKE_CRITICAL_RE =
 
 /**
  * True when a changed path touches the QA smoke packaging/scenario surface.
- * Targeted PRs outside this surface rely on unit/integration shards plus the
- * build-artifacts CLI smokes instead of the full QA smoke profiles.
+ * Deliberate product tradeoff: targeted PRs outside this surface skip QA smoke
+ * and rely on import-selected shards plus build-artifact CLI smokes. Targeting
+ * only fires for narrow non-SDK-impacting diffs, and QA smoke still runs on
+ * every node-scoped main push, so a missed regression breaks main visibly
+ * instead of shipping silently.
  */
 export function hasQaSmokeAffectingChange(changedPaths) {
   return changedPaths.some((changedPath) => QA_SMOKE_CRITICAL_RE.test(changedPath));
@@ -118,6 +121,13 @@ export function createChangedNodeTestShards(changedPaths, options = {}) {
   const deletedPaths = [];
   for (const changedPath of changedPaths) {
     (existsSync(path.join(cwd, changedPath)) ? livePaths : deletedPaths).push(changedPath);
+  }
+  // Deleted-source coverage leans on two signals: updated callers appear as
+  // live paths (targeted precisely below) and stale static importers fail the
+  // type/lint lanes. A deletion-only diff has neither, so it keeps the
+  // full-suite plan instead of trusting sibling-directory tests alone.
+  if (livePaths.length === 0 && deletedPaths.some((p) => !isTestFileTarget(p))) {
+    return null;
   }
   const deletionTargets = resolveDeletedPathTargets(deletedPaths, cwd);
   if (deletionTargets === null) {

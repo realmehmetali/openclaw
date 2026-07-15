@@ -62,13 +62,20 @@ describe("CI changed Node test plan", () => {
     expect(createChangedNodeTestShards(["package.json"])).toBeNull();
   });
 
-  it("routes a deleted source file to its directory's tests", () => {
-    const shards = createChangedNodeTestShards(["src/infra/format-time/deleted-helper.ts"]);
+  it("routes a deleted source file to its directory's tests when callers changed too", () => {
+    const shards = createChangedNodeTestShards([
+      "src/infra/format-time/deleted-helper.ts",
+      "src/agents/live-model-filter.ts",
+    ]);
     expect(shards).not.toBeNull();
     const targets = shards?.flatMap((shard) => shard.targets ?? []) ?? [];
     expect(targets.length).toBeGreaterThan(0);
-    expect(targets.every((target) => target.startsWith("src/infra/format-time/"))).toBe(true);
+    expect(targets.some((target) => target.startsWith("src/infra/format-time/"))).toBe(true);
     expect(targets.every((target) => target.endsWith(".test.ts"))).toBe(true);
+  });
+
+  it("fails safe for deletion-only source diffs", () => {
+    expect(createChangedNodeTestShards(["src/infra/format-time/deleted-helper.ts"])).toBeNull();
   });
 
   it("fails safe when a deleted source file has no sibling directory tests", () => {
@@ -156,9 +163,12 @@ describe("CI changed Node test plan", () => {
   });
 
   it("chunks many targets into bounded parallel jobs", () => {
-    // src/cron has dozens of sibling tests, so a deleted cron helper exercises
-    // the multi-chunk path against the real tree.
-    const shards = createChangedNodeTestShards(["src/cron/deleted-helper.ts"]);
+    // src/cron has dozens of sibling tests, so a deleted cron helper (plus a
+    // live caller) exercises the multi-chunk path against the real tree.
+    const shards = createChangedNodeTestShards([
+      "src/cron/deleted-helper.ts",
+      "src/agents/live-model-filter.ts",
+    ]);
     expect(shards).not.toBeNull();
     expect(shards?.length).toBeGreaterThan(1);
     expect(

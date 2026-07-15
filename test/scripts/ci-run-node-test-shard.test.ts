@@ -112,7 +112,11 @@ describe("scripts/ci-run-node-test-shard.mjs", () => {
       {
         concurrency: 2,
         env: {},
-        runChild: async (args: string[], childEnv: Record<string, string>, label: string) => {
+        runChild: async (
+          args: string[],
+          childEnv: Record<string, string | undefined>,
+          label: string,
+        ) => {
           active += 1;
           peakActive = Math.max(peakActive, active);
           await new Promise((resolve) => {
@@ -146,7 +150,11 @@ describe("scripts/ci-run-node-test-shard.mjs", () => {
       {
         concurrency: 1,
         env: {},
-        runChild: async (_args: string[], _env: Record<string, string>, label: string) => {
+        runChild: async (
+          _args: string[],
+          _env: Record<string, string | undefined>,
+          label: string,
+        ) => {
           started.push(label);
           return label === "b" ? 7 : 0;
         },
