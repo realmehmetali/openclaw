@@ -7,6 +7,7 @@ import {
   hasBuildArtifactAffectingChange,
   hasQaSmokeAffectingChange,
 } from "../../scripts/lib/ci-changed-node-test-plan.mjs";
+import { listGitTrackedFiles } from "../../src/test-utils/repo-files.js";
 
 describe("CI changed Node test plan", () => {
   it("routes a focused source change into one targeted job", () => {
@@ -62,30 +63,24 @@ describe("CI changed Node test plan", () => {
     expect(createChangedNodeTestShards(["package.json"])).toBeNull();
   });
 
-  it("routes a deleted source file to its directory's tests when callers changed too", () => {
+  it("fails safe whenever a diff deletes source files", () => {
+    expect(createChangedNodeTestShards(["src/infra/format-time/deleted-helper.ts"])).toBeNull();
+    expect(
+      createChangedNodeTestShards([
+        "src/infra/format-time/deleted-helper.ts",
+        "src/agents/live-model-filter.ts",
+      ]),
+    ).toBeNull();
+  });
+
+  it("keeps targeting when a diff only deletes test files alongside live source", () => {
     const shards = createChangedNodeTestShards([
-      "src/infra/format-time/deleted-helper.ts",
+      "src/agents/deleted-obsolete.test.ts",
       "src/agents/live-model-filter.ts",
     ]);
     expect(shards).not.toBeNull();
     const targets = shards?.flatMap((shard) => shard.targets ?? []) ?? [];
-    expect(targets.length).toBeGreaterThan(0);
-    expect(targets.some((target) => target.startsWith("src/infra/format-time/"))).toBe(true);
-    expect(targets.every((target) => target.endsWith(".test.ts"))).toBe(true);
-  });
-
-  it("fails safe for deletion-only source diffs", () => {
-    expect(createChangedNodeTestShards(["src/infra/format-time/deleted-helper.ts"])).toBeNull();
-  });
-
-  it("fails safe when a deleted source file has no sibling directory tests", () => {
-    const cwd = mkdtempSync(path.join(tmpdir(), "openclaw-ci-deleted-bare-"));
-    try {
-      writeFileSync(path.join(cwd, "kept.ts"), "export const kept = 1;\n");
-      expect(createChangedNodeTestShards(["removed-module.ts"], { cwd })).toBeNull();
-    } finally {
-      rmSync(cwd, { force: true, recursive: true });
-    }
+    expect(targets).toContain("src/agents/live-model-filter.test.ts");
   });
 
   it("runs only the boundary shard when a diff deletes test files", () => {
@@ -163,20 +158,21 @@ describe("CI changed Node test plan", () => {
   });
 
   it("chunks many targets into bounded parallel jobs", () => {
-    // src/cron has dozens of sibling tests, so a deleted cron helper (plus a
-    // live caller) exercises the multi-chunk path against the real tree.
-    const shards = createChangedNodeTestShards([
-      "src/cron/deleted-helper.ts",
-      "src/agents/live-model-filter.ts",
-    ]);
+    // A wide test-file diff exercises the multi-chunk path against the real
+    // tree; the cron suite has well over one chunk's worth of test files.
+    const changedTests = listGitTrackedFiles({ pathspecs: "src/cron" })
+      ?.filter((file) => file.endsWith(".test.ts") && !/\.(?:e2e|live)\.test\.ts$/u.test(file))
+      .slice(0, 15);
+    expect(changedTests?.length).toBe(15);
+    const shards = createChangedNodeTestShards(changedTests ?? []);
     expect(shards).not.toBeNull();
-    expect(shards?.length).toBeGreaterThan(1);
+    const targetShards = shards?.filter((shard) => shard.targets) ?? [];
+    expect(targetShards.length).toBeGreaterThan(1);
     expect(
-      shards?.every((shard, index) => shard.checkName === `checks-node-changed-${index + 1}`),
+      targetShards.every((shard, index) => shard.checkName === `checks-node-changed-${index + 1}`),
     ).toBe(true);
-    expect(shards?.every((shard) => (shard.targets?.length ?? 0) <= 12)).toBe(true);
-    const targets = shards?.flatMap((shard) => shard.targets ?? []) ?? [];
-    expect(targets.length).toBeLessThanOrEqual(96);
+    expect(targetShards.every((shard) => (shard.targets?.length ?? 0) <= 12)).toBe(true);
+    const targets = targetShards.flatMap((shard) => shard.targets ?? []);
     expect(new Set(targets).size).toBe(targets.length);
   });
 });

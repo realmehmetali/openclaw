@@ -90,18 +90,44 @@ function runChild(args, childEnv, label) {
       env: childEnv,
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const chunks = [];
-    child.stdout.on("data", (chunk) => chunks.push(chunk));
-    child.stderr.on("data", (chunk) => chunks.push(chunk));
+    // Stream with a per-line label instead of buffering: children can run
+    // whole suites for hours and verbose output must not accumulate on the
+    // wrapper heap. Only a partial trailing line is retained per stream.
+    const makeLinePrefixer = () => {
+      let pending = "";
+      return {
+        flush: () => {
+          if (pending !== "") {
+            process.stdout.write(`[shard:${label}] ${pending}\n`);
+            pending = "";
+          }
+        },
+        write: (chunk) => {
+          pending += chunk.toString("utf8");
+          const lines = pending.split("\n");
+          pending = lines.pop() ?? "";
+          for (const line of lines) {
+            process.stdout.write(`[shard:${label}] ${line}\n`);
+          }
+        },
+      };
+    };
+    const flushers = [];
+    for (const stream of [child.stdout, child.stderr]) {
+      const prefixer = makeLinePrefixer();
+      stream.on("data", prefixer.write);
+      flushers.push(prefixer.flush);
+    }
+    process.stdout.write(`[shard:${label}] begin\n`);
     child.on("close", (code) => {
-      // Buffered replay keeps concurrent plan output readable in one job log.
-      process.stdout.write(`\n[shard:${label}] begin\n`);
-      process.stdout.write(Buffer.concat(chunks));
+      for (const flush of flushers) {
+        flush();
+      }
       process.stdout.write(`[shard:${label}] end (exit ${code ?? 1})\n`);
       resolve(code ?? 1);
     });
     child.on("error", (error) => {
-      process.stdout.write(`\n[shard:${label}] failed to spawn: ${error}\n`);
+      process.stdout.write(`[shard:${label}] failed to spawn: ${error}\n`);
       resolve(1);
     });
   });

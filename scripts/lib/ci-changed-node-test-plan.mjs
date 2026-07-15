@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { detectChangedLanes } from "../changed-lanes.mjs";
 import {
@@ -59,41 +59,6 @@ export function hasQaSmokeAffectingChange(changedPaths) {
   return changedPaths.some((changedPath) => QA_SMOKE_CRITICAL_RE.test(changedPath));
 }
 
-// Deleted source files cannot be import-graphed; approximate their blast
-// radius with their directory's tests. Updated callers appear as live changed
-// paths and are targeted precisely; stale importers fail type/lint lanes.
-function resolveDeletedPathTargets(deletedPaths, cwd) {
-  const targets = [];
-  for (const deletedPath of deletedPaths) {
-    if (isTestFileTarget(deletedPath)) {
-      continue;
-    }
-    if (!/\.(?:ts|tsx|mts|mjs|js)$/u.test(deletedPath)) {
-      return null;
-    }
-    const directory = path.dirname(deletedPath);
-    const absoluteDirectory = path.join(cwd, directory);
-    if (!existsSync(absoluteDirectory)) {
-      return null;
-    }
-    const directoryTests = readdirSync(absoluteDirectory, { withFileTypes: true })
-      .filter(
-        (entry) =>
-          entry.isFile() &&
-          entry.name.endsWith(".test.ts") &&
-          !entry.name.endsWith(".e2e.test.ts") &&
-          !entry.name.endsWith(".live.test.ts"),
-      )
-      .map((entry) => (directory === "." ? entry.name : `${directory}/${entry.name}`))
-      .toSorted((a, b) => a.localeCompare(b));
-    if (directoryTests.length === 0) {
-      return null;
-    }
-    targets.push(...directoryTests);
-  }
-  return targets;
-}
-
 function createBoundaryShard() {
   // Boundary tests scan the source tree (including test files) and build
   // their own fixtures; they do not consume the built dist artifact. When the
@@ -122,15 +87,11 @@ export function createChangedNodeTestShards(changedPaths, options = {}) {
   for (const changedPath of changedPaths) {
     (existsSync(path.join(cwd, changedPath)) ? livePaths : deletedPaths).push(changedPath);
   }
-  // Deleted-source coverage leans on two signals: updated callers appear as
-  // live paths (targeted precisely below) and stale static importers fail the
-  // type/lint lanes. A deletion-only diff has neither, so it keeps the
-  // full-suite plan instead of trusting sibling-directory tests alone.
-  if (livePaths.length === 0 && deletedPaths.some((p) => !isTestFileTarget(p))) {
-    return null;
-  }
-  const deletionTargets = resolveDeletedPathTargets(deletedPaths, cwd);
-  if (deletionTargets === null) {
+  // Deleted test files cannot regress runtime behavior, so they never block
+  // targeting. Deleted source files cannot be import-graphed from the merged
+  // tree and no live-path heuristic proves their consumers are covered, so
+  // any source deletion keeps the full-suite plan.
+  if (deletedPaths.some((deletedPath) => !isTestFileTarget(deletedPath))) {
     return null;
   }
 
@@ -170,7 +131,7 @@ export function createChangedNodeTestShards(changedPaths, options = {}) {
   ) {
     return null;
   }
-  const targets = [...new Set([...plan.targets, ...deletionTargets])];
+  const targets = [...new Set(plan.targets)];
   if (
     plan.mode !== "targets" ||
     targets.length > MAX_CHANGED_NODE_TEST_TARGETS ||
