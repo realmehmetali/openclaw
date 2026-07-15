@@ -830,7 +830,13 @@ describe("OpenResponses HTTP API (e2e)", () => {
 
       mockAgentOnce([{ text: "ok" }], {
         agentMeta: {
-          usage: { input: 3, output: 5, cacheRead: 1, cacheWrite: 1 },
+          usage: {
+            input: 3,
+            output: 5,
+            cacheRead: 1,
+            cacheWrite: 1,
+            reasoningTokens: 2,
+          },
         },
       });
       const resUsage = await postResponses(port, {
@@ -840,7 +846,13 @@ describe("OpenResponses HTTP API (e2e)", () => {
       });
       expect(resUsage.status).toBe(200);
       const usageJson = (await resUsage.json()) as Record<string, unknown>;
-      expect(usageJson.usage).toEqual({ input_tokens: 3, output_tokens: 5, total_tokens: 10 });
+      expect(usageJson.usage).toEqual({
+        input_tokens: 3,
+        input_tokens_details: { cached_tokens: 1, cache_write_tokens: 1 },
+        output_tokens: 5,
+        output_tokens_details: { reasoning_tokens: 2 },
+        total_tokens: 10,
+      });
       await ensureResponseConsumed(resUsage);
 
       mockAgentOnce([{ text: "hello" }]);
@@ -882,6 +894,44 @@ describe("OpenResponses HTTP API (e2e)", () => {
       testState.agentsConfig = undefined;
       resetConfigRuntimeState();
     }
+  });
+
+  it("runs research requests with a bounded web-only, stateless execution contract", async () => {
+    const port = enabledPort;
+    agentCommand.mockClear();
+    agentCommand
+      .mockResolvedValueOnce({ payloads: [{ text: "first" }] } as never)
+      .mockResolvedValueOnce({ payloads: [{ text: "second" }] } as never);
+
+    const body = {
+      model: "openclaw",
+      input: "Research this event.",
+      store: false,
+      openclaw: { mode: "research" },
+    };
+    const firstResponse = await postResponses(port, body);
+    const firstJson = (await firstResponse.json()) as { id?: string };
+    const secondResponse = await postResponses(port, body);
+    const secondJson = (await secondResponse.json()) as { id?: string };
+
+    expect(firstResponse.status).toBe(200);
+    expect(secondResponse.status).toBe(200);
+    expect(firstAgentOpts(0)).toMatchObject({
+      promptMode: "research",
+      bootstrapContextMode: "lightweight",
+      toolsAllow: ["web_search", "web_fetch"],
+    });
+    expect(firstAgentOpts(0).clientTools).toBeUndefined();
+    expect(firstAgentOpts(0).sessionKey).not.toBe(firstAgentOpts(1).sessionKey);
+    expect(openResponsesTesting.getResponseSessionIds()).not.toContain(firstJson.id);
+    expect(openResponsesTesting.getResponseSessionIds()).not.toContain(secondJson.id);
+
+    agentCommand.mockClear();
+    const reused = await postResponses(port, body, {
+      "x-openclaw-session-key": "agent:main:openresponses:stable",
+    });
+    await expectInvalidRequest(reused, /does not accept session reuse/i);
+    expect(agentCommand).not.toHaveBeenCalled();
   });
 
   it("streams OpenResponses SSE events", async () => {

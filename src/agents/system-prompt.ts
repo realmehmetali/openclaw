@@ -942,7 +942,7 @@ export function buildAgentSystemPrompt(params: {
   const inlineButtonsEnabled = runtimeCapabilitiesLower.has("inlinebuttons");
   const threadBoundAcpSpawnEnabled = runtimeCapabilitiesLower.has("threadbound-acp-spawn");
   const promptMode = params.promptMode ?? "full";
-  const isMinimal = promptMode === "minimal" || promptMode === "none";
+  const isMinimal = promptMode === "minimal" || promptMode === "research" || promptMode === "none";
   const subagentDelegationMode = normalizeSubagentDelegationMode(params.subagentDelegationMode);
   const proactiveSubagentOrchestration = params.proactiveSubagentOrchestration === true;
   const sourceMessageToolOnly = params.sourceReplyDeliveryMode === "message_tool_only";
@@ -1003,7 +1003,17 @@ export function buildAgentSystemPrompt(params: {
   });
   const workspaceNotes = normalizeStringEntries(params.workspaceNotes);
 
-  // For "none" mode, return just the basic identity line
+  // Research is intentionally bare but remains a tool-capable run. `none` is
+  // reserved for raw model probes and disables tools in the attempt runner.
+  if (promptMode === "research") {
+    return [
+      "You are a research assistant running inside OpenClaw.",
+      "Use only the web research tools provided for this run.",
+      modelIdentityLine,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
   if (promptMode === "none") {
     return ["You are a personal assistant running inside OpenClaw.", modelIdentityLine]
       .filter(Boolean)

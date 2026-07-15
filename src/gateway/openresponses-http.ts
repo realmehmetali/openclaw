@@ -340,7 +340,13 @@ function applyToolChoice(params: {
 export { buildAgentPrompt } from "./openresponses-prompt.js";
 
 function createEmptyUsage(): Usage {
-  return { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  return {
+    input_tokens: 0,
+    input_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 },
+    output_tokens: 0,
+    output_tokens_details: { reasoning_tokens: 0 },
+    total_tokens: 0,
+  };
 }
 
 function toUsage(
@@ -350,6 +356,7 @@ function toUsage(
         output?: number;
         cacheRead?: number;
         cacheWrite?: number;
+        reasoningTokens?: number;
         total?: number;
       }
     | undefined,
@@ -361,10 +368,16 @@ function toUsage(
   const output = value.output ?? 0;
   const cacheRead = value.cacheRead ?? 0;
   const cacheWrite = value.cacheWrite ?? 0;
+  const reasoningTokens = value.reasoningTokens ?? 0;
   const total = value.total ?? input + output + cacheRead + cacheWrite;
   return {
     input_tokens: Math.max(0, input),
+    input_tokens_details: {
+      cached_tokens: Math.max(0, cacheRead),
+      cache_write_tokens: Math.max(0, cacheWrite),
+    },
     output_tokens: Math.max(0, output),
+    output_tokens_details: { reasoning_tokens: Math.max(0, reasoningTokens) },
     total_tokens: Math.max(0, total),
   };
 }
@@ -374,7 +387,14 @@ function extractUsageFromResult(result: unknown): Usage {
   const usage = meta && typeof meta === "object" ? meta.agentMeta?.usage : undefined;
   return toUsage(
     usage as
-      | { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; total?: number }
+      | {
+          input?: number;
+          output?: number;
+          cacheRead?: number;
+          cacheWrite?: number;
+          reasoningTokens?: number;
+          total?: number;
+        }
       | undefined,
   );
 }
@@ -424,6 +444,7 @@ async function runResponsesAgentCommand(params: {
   messageChannel: string;
   deps: CliDeps;
   abortSignal?: AbortSignal;
+  research?: boolean;
 }) {
   return agentCommandFromIngress(
     {
@@ -440,6 +461,13 @@ async function runResponsesAgentCommand(params: {
       bestEffortDeliver: false,
       allowModelOverride: params.modelOverride !== undefined,
       abortSignal: params.abortSignal,
+      ...(params.research
+        ? {
+            promptMode: "research" as const,
+            bootstrapContextMode: "lightweight" as const,
+            toolsAllow: ["web_search", "web_fetch"],
+          }
+        : {}),
     },
     defaultRuntime,
     params.deps,
@@ -492,6 +520,16 @@ export async function handleOpenResponsesHttpRequest(
   }
 
   const payload: CreateResponseBody = parseResult.data;
+  const research = payload.openclaw?.mode === "research";
+  if (research && req.headers["x-openclaw-session-key"] !== undefined) {
+    sendJson(res, 400, {
+      error: {
+        message: "x-openclaw-session-key: research mode does not accept session reuse",
+        type: "invalid_request_error",
+      },
+    });
+    return true;
+  }
   const stream = Boolean(payload.stream);
   const model = payload.model;
   const user = payload.user;
@@ -721,8 +759,11 @@ export async function handleOpenResponsesHttpRequest(
   }
 
   const responseId = `resp_${randomUUID()}`;
-  const rememberResponseSession = () =>
-    storeResponseSession(responseId, sessionKey, responseSessionScope);
+  const rememberResponseSession = () => {
+    if (!research) {
+      storeResponseSession(responseId, sessionKey, responseSessionScope);
+    }
+  };
   const outputItemId = `msg_${randomUUID()}`;
   const deps = createDefaultDeps();
   const abortController = new AbortController();
@@ -755,6 +796,7 @@ export async function handleOpenResponsesHttpRequest(
         messageChannel,
         deps,
         abortSignal: abortController.signal,
+        research,
       });
 
       if (abortController.signal.aborted) {
@@ -1124,6 +1166,7 @@ export async function handleOpenResponsesHttpRequest(
         messageChannel,
         deps,
         abortSignal: abortController.signal,
+        research,
       });
 
       finalUsage = extractUsageFromResult(result);

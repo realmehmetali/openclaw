@@ -1288,6 +1288,13 @@ export function buildThreadStartParams(
       : {}),
     personality: CODEX_NATIVE_PERSONALITY_NONE,
     serviceName: "OpenClaw",
+    ...(params.promptMode === "research"
+      ? {
+          baseInstructions:
+            "You are a research assistant. Use only the web research tools available for this turn.",
+          ephemeral: true,
+        }
+      : {}),
     config: buildCodexRuntimeThreadConfigForRun(params, options.config, {
       nativeCodeModeEnabled: options.nativeCodeModeEnabled,
       nativeProviderWebSearchSupport: options.nativeProviderWebSearchSupport,
@@ -1878,6 +1885,15 @@ export function buildDeveloperInstructions(
   params: EmbeddedRunAttemptParams,
   options: { dynamicTools?: readonly CodexDynamicToolSpec[] } = {},
 ): string {
+  if (params.promptMode === "research") {
+    return [
+      "Research the current request using only the provided web_search and web_fetch tools.",
+      "Give a concise, evidence-grounded answer and include source URLs.",
+      params.extraSystemPrompt,
+    ]
+      .filter((section) => typeof section === "string" && section.trim())
+      .join("\n\n");
+  }
   const nativeCommandGuidance = listRegisteredPluginAgentPromptGuidance({
     surface: "codex_app_server",
     includeLegacyGlobalGuidance: false,

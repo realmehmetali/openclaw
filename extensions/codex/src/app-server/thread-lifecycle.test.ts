@@ -45,6 +45,7 @@ function createAttemptParams(params: {
   runtimeExternalProfileIds?: string[];
   bootstrapContextMode?: "full" | "lightweight";
   bootstrapContextRunKind?: "default" | "heartbeat" | "cron";
+  promptMode?: EmbeddedRunAttemptParams["promptMode"];
   images?: EmbeddedRunAttemptParams["images"];
   modelId?: string;
 }): EmbeddedRunAttemptParams {
@@ -63,6 +64,7 @@ function createAttemptParams(params: {
     ...(params.bootstrapContextRunKind
       ? { bootstrapContextRunKind: params.bootstrapContextRunKind }
       : {}),
+    ...(params.promptMode ? { promptMode: params.promptMode } : {}),
     ...(params.images ? { images: params.images } : {}),
     authProfileStore: {
       version: 1,
@@ -231,6 +233,28 @@ function expectSingleLogMessage(
 }
 
 describe("Codex app-server native code mode config", () => {
+  it("starts research threads ephemerally without Codex coding instructions", () => {
+    const params = createAttemptParams({ provider: "codex", promptMode: "research" });
+    params.extraSystemPrompt = "Check primary sources.";
+
+    const instructions = buildDeveloperInstructions(params, {
+      dynamicTools: [{ type: "function", name: "web_fetch", inputSchema: {} }],
+    });
+    const request = buildThreadStartParams(params, {
+      cwd: "/repo",
+      dynamicTools: [],
+      appServer: createAppServerOptions() as never,
+      developerInstructions: instructions,
+    });
+
+    expect(instructions).toContain("only the provided web_search and web_fetch tools");
+    expect(instructions).toContain("Check primary sources.");
+    expect(instructions).not.toContain("spawn_agent");
+    expect(request.ephemeral).toBe(true);
+    expect(request.baseInstructions).toContain("research assistant");
+    expect(request.developerInstructions).toBe(instructions);
+  });
+
   it("keeps Codex-native subagents primary while limiting OpenClaw spawn to OpenClaw delegation", () => {
     const instructions = buildDeveloperInstructions(createAttemptParams({ provider: "openai" }));
 

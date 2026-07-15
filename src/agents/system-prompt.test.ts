@@ -16,6 +16,22 @@ import {
 } from "./system-prompt.js";
 
 describe("buildAgentSystemPrompt", () => {
+  it("renders a bare research prompt without coding or workspace bootstrap context", () => {
+    const prompt = buildAgentSystemPrompt({
+      workspaceDir: "/tmp/openclaw",
+      promptMode: "research",
+      toolNames: ["web_search", "web_fetch"],
+      contextFiles: [{ path: "AGENTS.md", content: "coding bootstrap sentinel" }],
+      skillsPrompt: "skill bootstrap sentinel",
+    });
+
+    expect(prompt).toContain("You are a research assistant running inside OpenClaw.");
+    expect(prompt).not.toContain("coding bootstrap sentinel");
+    expect(prompt).not.toContain("skill bootstrap sentinel");
+    expect(prompt).not.toContain("## Tools");
+    expect(prompt).not.toContain("## Workspace");
+  });
+
   it("resolves helper session keys to scoped prompt surfaces", () => {
     expect(resolveAgentPromptSurfaceForSessionKey("agent:main:subagent:child")).toBe("subagent");
     expect(resolveAgentPromptSurfaceForSessionKey("agent:codex:acp:child")).toBe("acp_backend");

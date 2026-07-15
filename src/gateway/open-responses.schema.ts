@@ -222,8 +222,45 @@ export const CreateResponseBodySchema = z
       })
       .optional(),
     truncation: z.enum(["auto", "disabled"]).optional(),
+    openclaw: z
+      .object({
+        mode: z.literal("research"),
+      })
+      .strict()
+      .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((body, ctx) => {
+    if (body.openclaw?.mode !== "research") {
+      return;
+    }
+    const reject = (field: keyof typeof body, message: string) => {
+      if (body[field] !== undefined) {
+        ctx.addIssue({ code: "custom", path: [field], message });
+      }
+    };
+    if (typeof body.input !== "string") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["input"],
+        message: "research mode accepts one current-turn string input only",
+      });
+    }
+    reject("tools", "research mode exposes only OpenClaw web research tools");
+    reject("tool_choice", "research mode owns its bounded web tool policy");
+    reject("user", "research mode is stateless and does not accept a stable user session");
+    reject(
+      "previous_response_id",
+      "research mode is stateless and cannot continue a previous response",
+    );
+    if (body.store === true) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["store"],
+        message: "research mode cannot request durable provider storage",
+      });
+    }
+  });
 
 export type CreateResponseBody = z.infer<typeof CreateResponseBodySchema>;
 
@@ -276,7 +313,14 @@ export type OutputItem = z.infer<typeof OutputItemSchema>;
 
 export const UsageSchema = z.object({
   input_tokens: z.number().int().nonnegative(),
+  input_tokens_details: z.object({
+    cached_tokens: z.number().int().nonnegative(),
+    cache_write_tokens: z.number().int().nonnegative(),
+  }),
   output_tokens: z.number().int().nonnegative(),
+  output_tokens_details: z.object({
+    reasoning_tokens: z.number().int().nonnegative(),
+  }),
   total_tokens: z.number().int().nonnegative(),
 });
 

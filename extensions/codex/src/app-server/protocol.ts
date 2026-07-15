@@ -129,6 +129,8 @@ export type CodexThreadStartParams = JsonObject & {
   serviceTier?: CodexServiceTier | null;
   dynamicTools?: CodexDynamicToolSpec[] | null;
   developerInstructions?: string;
+  baseInstructions?: string;
+  ephemeral?: boolean;
   experimentalRawEvents?: boolean;
   environments?: CodexTurnEnvironmentParams[] | null;
 };

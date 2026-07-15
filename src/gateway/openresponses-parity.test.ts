@@ -156,6 +156,35 @@ describe("OpenResponses Feature Parity", () => {
   });
 
   describe("CreateResponseBody Schema", () => {
+    it("accepts only the strict stateless research contract", () => {
+      expect(
+        CreateResponseBodySchema.safeParse({
+          model: "openclaw",
+          input: "Research the current filing.",
+          store: false,
+          openclaw: { mode: "research" },
+        }).success,
+      ).toBe(true);
+
+      const forbiddenRequests = [
+        { input: [{ type: "message", role: "user", content: "history" }] },
+        { input: "research", user: "stable-user" },
+        { input: "research", previous_response_id: "resp_prior" },
+        { input: "research", tools: [{ type: "function", name: "exec" }] },
+        { input: "research", tool_choice: "required" },
+        { input: "research", store: true },
+      ];
+      for (const request of forbiddenRequests) {
+        expect(
+          CreateResponseBodySchema.safeParse({
+            model: "openclaw",
+            openclaw: { mode: "research" },
+            ...request,
+          }).success,
+        ).toBe(false);
+      }
+    });
+
     it("should validate request with input_image", () => {
       const validRequest = {
         model: "claude-sonnet-4-20250514",

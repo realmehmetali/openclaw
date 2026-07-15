@@ -53,6 +53,29 @@ If the request includes an OpenResponses `user` string, the Gateway derives a st
 | `previous_response_id`                                           | Session continuity (see above).                                                                                                |
 | `max_tool_calls`, `reasoning`, `metadata`, `store`, `truncation` | Accepted but currently ignored.                                                                                                |
 
+### Stateless research mode
+
+Set `openclaw.mode` to `"research"` for a one-turn web research run:
+
+```json
+{
+  "model": "openclaw",
+  "input": "Find the latest primary sources for this event.",
+  "store": false,
+  "openclaw": { "mode": "research" }
+}
+```
+
+Research mode uses the normal agent/provider execution path with a deliberately narrow contract:
+
+- only a single current-turn string `input` is accepted;
+- only `web_search` and `web_fetch` are exposed;
+- workspace bootstrap, skills, coding guidance, and prior conversation context are omitted;
+- every request receives a fresh session, and its response cannot be resumed;
+- `user`, `previous_response_id`, `tools`, `tool_choice`, `store: true`, and the `x-openclaw-session-key` header are rejected.
+
+This mode does not configure a separate provider or scheduler. Provider selection, authentication, quotas, and usage accounting remain owned by the same Gateway runtime as ordinary Responses requests.
+
 ## Items (input)
 
 ### `message`
@@ -225,6 +248,12 @@ Event types currently emitted: `response.created`, `response.in_progress`, `resp
 ## Usage
 
 `usage` is populated when the underlying provider reports token counts. OpenClaw normalizes common OpenAI-style aliases before those counters reach downstream status/session surfaces, including `input_tokens` / `output_tokens` and `prompt_tokens` / `completion_tokens`.
+
+The response preserves `input_tokens`, `output_tokens`, and `total_tokens` and also reports normalized detail buckets:
+
+- `input_tokens_details.cached_tokens`
+- `input_tokens_details.cache_write_tokens`
+- `output_tokens_details.reasoning_tokens`
 
 ## Errors
 

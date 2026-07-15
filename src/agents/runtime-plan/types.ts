@@ -21,7 +21,7 @@ export type AgentRuntimeThinkLevel =
   | "max";
 
 /** System prompt rendering mode selected for one attempt. */
-export type AgentRuntimePromptMode = "full" | "minimal" | "none";
+export type AgentRuntimePromptMode = "full" | "minimal" | "research" | "none";
 /** Trigger source that can alter provider system prompt contributions. */
 export type AgentRuntimePromptTrigger =
   | "cron"

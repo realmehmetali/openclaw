@@ -26,6 +26,7 @@ import {
   resolveAttemptFsWorkspaceOnly,
   resolvePromptBuildHookResult,
   resolvePromptModeForSession,
+  resolvePromptModeForToolsAllow,
   shouldWarnOnOrphanedUserRepair,
 } from "./attempt.prompt-helpers.js";
 import { composeSystemPromptWithHookContext } from "./attempt.thread-helpers.js";
@@ -326,6 +327,19 @@ describe("resolvePromptModeForSession", () => {
     expect(resolvePromptModeForSession(undefined)).toBe("full");
     expect(resolvePromptModeForSession("agent:main")).toBe("full");
     expect(resolvePromptModeForSession("agent:main:thread:abc")).toBe("full");
+  });
+});
+
+describe("resolvePromptModeForToolsAllow", () => {
+  it("preserves the bare research prompt for a web-only allowlist", () => {
+    expect(resolvePromptModeForToolsAllow("research", ["web_search", "web_fetch"])).toBe(
+      "research",
+    );
+  });
+
+  it("keeps the existing minimal prompt policy for ordinary narrow runs", () => {
+    expect(resolvePromptModeForToolsAllow("full", ["web_search"])).toBe("minimal");
+    expect(resolvePromptModeForToolsAllow("full")).toBe("full");
   });
 });
 

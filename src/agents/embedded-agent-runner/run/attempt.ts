@@ -415,6 +415,7 @@ import {
   resolveAttemptMediaTaskSystemPromptAddition,
   resolvePromptBuildHookResult,
   resolvePromptModeForSession,
+  resolvePromptModeForToolsAllow,
   resolvePromptSubmissionSkipReason,
   shouldWarnOnOrphanedUserRepair,
   shouldInjectHeartbeatPrompt,
@@ -556,6 +557,7 @@ export {
   resolveAttemptMediaTaskSystemPromptAddition,
   resolvePromptBuildHookResult,
   resolvePromptModeForSession,
+  resolvePromptModeForToolsAllow,
   shouldWarnOnOrphanedUserRepair,
 } from "./attempt.prompt-helpers.js";
 export {
@@ -2019,8 +2021,9 @@ export async function runEmbeddedAttempt(
       (isRawModelRun ? "none" : resolvePromptModeForSession(params.sessionKey));
     const promptSurface = resolveAgentPromptSurfaceForSessionKey(params.sessionKey);
 
-    // When toolsAllow is set, use minimal prompt and strip skills catalog
-    const effectivePromptMode = params.toolsAllow?.length ? ("minimal" as const) : promptMode;
+    // Narrow ordinary runs use minimal context; research owns an explicitly
+    // bare, tool-capable prompt contract and must not be widened back to minimal.
+    const effectivePromptMode = resolvePromptModeForToolsAllow(promptMode, params.toolsAllow);
     const effectiveSkillsPrompt = params.toolsAllow?.length ? undefined : skillsPrompt;
     const openClawReferences = await resolveOpenClawReferencePaths({
       workspaceDir: effectiveWorkspace,

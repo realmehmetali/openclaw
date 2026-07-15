@@ -543,6 +543,9 @@ export function buildCodexOpenClawPromptContext(params: {
 }
 
 function shouldInjectCodexOpenClawPromptContext(params: EmbeddedRunAttemptParams): boolean {
+  if (params.promptMode === "research") {
+    return false;
+  }
   // Lightweight cron runs are commonly exact commands. Keep the user input byte-for-byte
   // to avoid changing command intent while Codex keeps its native project-doc loader.
   return !(
