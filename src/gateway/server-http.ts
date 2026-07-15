@@ -76,6 +76,8 @@ const getIdentityAvatarModule = createLazyRuntimeModule(
 
 const getControlUiModule = createLazyRuntimeModule(() => import("./control-ui.js"));
 
+const getBuildInfoHttpModule = createLazyRuntimeModule(() => import("./build-info-http.js"));
+
 const getEmbeddingsHttpModule = createLazyRuntimeModule(() => import("./embeddings-http.js"));
 
 const getManagedImageAttachmentsModule = createLazyRuntimeModule(
@@ -153,6 +155,10 @@ function getCachedPluginGatewayAuthBypassPaths(
 
 function isOpenAiModelsPath(pathname: string): boolean {
   return pathname === "/v1/models" || pathname.startsWith("/v1/models/");
+}
+
+function isBuildInfoPath(pathname: string): boolean {
+  return pathname === "/build-info";
 }
 
 function isEmbeddingsPath(pathname: string): boolean {
@@ -551,11 +557,23 @@ export function createGatewayHttpServer(opts: {
               getReadiness,
             ),
         },
-        {
-          name: "hooks",
-          run: () => handleHooksRequest(req, res),
-        },
       ];
+      if (isBuildInfoPath(scopedRequestPath)) {
+        requestStages.push({
+          name: "build-info",
+          run: async () =>
+            (await getBuildInfoHttpModule()).handleBuildInfoHttpRequest(req, res, {
+              auth: resolvedAuthValue,
+              trustedProxies,
+              allowRealIpFallback,
+              rateLimiter,
+            }),
+        });
+      }
+      requestStages.push({
+        name: "hooks",
+        run: () => handleHooksRequest(req, res),
+      });
       if (openAiCompatEnabled && isOpenAiModelsPath(scopedRequestPath)) {
         requestStages.push({
           name: "models",

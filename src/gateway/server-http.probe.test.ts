@@ -1,6 +1,7 @@
 // Server HTTP probe tests cover readiness, health, disabled compat routes, and
 // auth handling through the in-memory HTTP harness.
 import { describe, expect, it, vi } from "vitest";
+import { RESEARCH_GATEWAY_CONFIGURATION_ID } from "./build-info-http.js";
 import {
   AUTH_TOKEN,
   AUTH_NONE,
@@ -17,9 +18,9 @@ type GatewayRequestOptions = Parameters<typeof createRequest>[0];
 
 async function sendGatewayRequest(server: GatewayServerHarness, options: GatewayRequestOptions) {
   const req = createRequest(options);
-  const { res, getBody } = createResponse();
+  const { res, getBody, setHeader } = createResponse();
   await dispatchRequest(server, req, res);
-  return { res, getBody };
+  return { res, getBody, setHeader };
 }
 
 describe("gateway OpenAI-compatible disabled HTTP routes", () => {
@@ -334,6 +335,57 @@ describe("gateway probe endpoints", () => {
 
         expect(res.statusCode).toBe(503);
         expect(getBody()).toBe("");
+      },
+    });
+  });
+});
+
+describe("authenticated gateway build info", () => {
+  it("returns the actual built commit and repo-owned research configuration", async () => {
+    await withGatewayServer({
+      prefix: "build-info-authenticated",
+      resolvedAuth: AUTH_TOKEN,
+      run: async (server) => {
+        const { res, getBody } = await sendGatewayRequest(server, {
+          path: "/build-info",
+          authorization: "Bearer test-token",
+        });
+        expect(res.statusCode).toBe(200);
+        expect(JSON.parse(getBody())).toEqual({
+          commit: expect.stringMatching(/^[a-f0-9]{40}$/u),
+          configurationId: RESEARCH_GATEWAY_CONFIGURATION_ID,
+        });
+      },
+    });
+  });
+
+  it("never reveals build identity without gateway authentication", async () => {
+    await withGatewayServer({
+      prefix: "build-info-unauthenticated",
+      resolvedAuth: AUTH_TOKEN,
+      run: async (server) => {
+        const { res, getBody } = await sendGatewayRequest(server, { path: "/build-info" });
+        expect(res.statusCode).toBe(401);
+        expect(getBody()).not.toContain("commit");
+      },
+    });
+  });
+
+  it("refuses an auth-disabled gateway and rejects non-GET methods", async () => {
+    await withGatewayServer({
+      prefix: "build-info-auth-disabled",
+      resolvedAuth: AUTH_NONE,
+      run: async (server) => {
+        const disabled = await sendGatewayRequest(server, { path: "/build-info" });
+        expect(disabled.res.statusCode).toBe(401);
+        expect(disabled.getBody()).not.toContain("commit");
+
+        const method = await sendGatewayRequest(server, {
+          path: "/build-info",
+          method: "POST",
+        });
+        expect(method.res.statusCode).toBe(405);
+        expect(method.setHeader).toHaveBeenCalledWith("Allow", "GET");
       },
     });
   });
